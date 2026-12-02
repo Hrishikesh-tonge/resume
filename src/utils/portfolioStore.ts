@@ -227,20 +227,58 @@ export function parseImportedPortfolioJson(
   }
 }
 
-export function loadPortfolioContent(): PortfolioContent {
+export const PUBLISHED_CONTENT_FILENAME = 'portfolio-content.json';
+export const GITHUB_REPO_STORAGE_KEY = 'ht-portfolio-github-repo';
+export const GITHUB_BRANCH_STORAGE_KEY = 'ht-portfolio-github-branch';
+
+export function arePortfolioContentsEqual(
+  a: PortfolioContent,
+  b: PortfolioContent
+): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function resolvePublishedContentUrl(baseUrl = '/'): string {
+  const normalizedBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  return `${normalizedBase}${PUBLISHED_CONTENT_FILENAME}`;
+}
+
+export async function fetchPublishedPortfolioContent(
+  baseUrl = '/'
+): Promise<PortfolioContent | null> {
+  try {
+    const response = await fetch(resolvePublishedContentUrl(baseUrl), {
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      return null;
+    }
+    const text = await response.text();
+    const parsed = parseImportedPortfolioJson(text);
+    return parsed.ok ? parsed.content : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadLocalDraft(): PortfolioContent | null {
   if (typeof window === 'undefined') {
-    return getDefaultPortfolioContent();
+    return null;
   }
   try {
     const raw = window.localStorage.getItem(PORTFOLIO_STORAGE_KEY);
     if (!raw) {
-      return getDefaultPortfolioContent();
+      return null;
     }
     const result = parseImportedPortfolioJson(raw);
-    return result.ok ? result.content : getDefaultPortfolioContent();
+    return result.ok ? result.content : null;
   } catch {
-    return getDefaultPortfolioContent();
+    return null;
   }
+}
+
+export function loadPortfolioContent(): PortfolioContent {
+  return loadLocalDraft() ?? getDefaultPortfolioContent();
 }
 
 export function savePortfolioContent(content: PortfolioContent): void {
@@ -260,6 +298,98 @@ export function clearPortfolioContent(): void {
   }
   try {
     window.localStorage.removeItem(PORTFOLIO_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const BRANCH_PATTERN = /^[A-Za-z0-9._/-]+$/;
+
+export function parseGitHubRepoSlug(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  let candidate = trimmed;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.hostname !== 'github.com' && parsed.hostname !== 'www.github.com') {
+        return null;
+      }
+      const segments = parsed.pathname.split('/').filter(Boolean);
+      if (segments.length < 2) {
+        return null;
+      }
+      candidate = `${segments[0]}/${segments[1]}`;
+    } catch {
+      return null;
+    }
+  }
+
+  candidate = candidate.replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  if (!REPO_SLUG_PATTERN.test(candidate)) {
+    return null;
+  }
+  return candidate;
+}
+
+export function buildGitHubEditContentUrl(
+  repoInput: string,
+  branch = 'main'
+): string | null {
+  const slug = parseGitHubRepoSlug(repoInput);
+  if (!slug) {
+    return null;
+  }
+  const cleanBranch = branch.trim() || 'main';
+  if (!BRANCH_PATTERN.test(cleanBranch) || cleanBranch.includes('..')) {
+    return null;
+  }
+  return `https://github.com/${slug}/edit/${encodeURI(cleanBranch)}/public/${PUBLISHED_CONTENT_FILENAME}`;
+}
+
+export function loadSavedGitHubRepo(): string {
+  if (typeof window === 'undefined') {
+    return '';
+  }
+  try {
+    return window.localStorage.getItem(GITHUB_REPO_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveGitHubRepo(value: string): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(GITHUB_REPO_STORAGE_KEY, value);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadSavedGitHubBranch(): string {
+  if (typeof window === 'undefined') {
+    return 'main';
+  }
+  try {
+    return window.localStorage.getItem(GITHUB_BRANCH_STORAGE_KEY) || 'main';
+  } catch {
+    return 'main';
+  }
+}
+
+export function saveGitHubBranch(value: string): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(GITHUB_BRANCH_STORAGE_KEY, value);
   } catch {
     // Ignore storage errors
   }

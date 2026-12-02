@@ -5,9 +5,12 @@ import { RESUME_DOWNLOAD_NAME, RESUME_PDF_PATH } from './data/portfolioData';
 import type { ThemeMode } from './utils/portfolioLogic';
 import { downloadOriginalResume } from './utils/resumeDownload';
 import {
+  arePortfolioContentsEqual,
   clearPortfolioContent,
+  fetchPublishedPortfolioContent,
   getDefaultPortfolioContent,
   isEditModeLocation,
+  loadLocalDraft,
   loadPortfolioContent,
   savePortfolioContent,
   type PortfolioContent,
@@ -47,8 +50,31 @@ function readEditRoute(): boolean {
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [publishedContent, setPublishedContent] = useState<PortfolioContent>(
+    getDefaultPortfolioContent
+  );
   const [content, setContent] = useState<PortfolioContent>(loadPortfolioContent);
   const [isEditMode, setIsEditMode] = useState<boolean>(readEditRoute);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPublishedPortfolioContent(import.meta.env.BASE_URL).then((remote) => {
+      if (!active || !remote) {
+        return;
+      }
+      setPublishedContent(remote);
+      const localDraft = loadLocalDraft();
+      if (!localDraft) {
+        setContent(remote);
+      } else if (arePortfolioContentsEqual(localDraft, remote)) {
+        clearPortfolioContent();
+        setContent(remote);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -92,15 +118,34 @@ export default function App() {
     };
   }, []);
 
-  const handleContentChange = useCallback((next: PortfolioContent) => {
-    setContent(next);
-    savePortfolioContent(next);
-  }, []);
+  const hasUnpublishedDraft = !arePortfolioContentsEqual(content, publishedContent);
+
+  const handleContentChange = useCallback(
+    (next: PortfolioContent) => {
+      setContent(next);
+      if (arePortfolioContentsEqual(next, publishedContent)) {
+        clearPortfolioContent();
+      } else {
+        savePortfolioContent(next);
+      }
+    },
+    [publishedContent]
+  );
+
+  const handleDiscardDraft = useCallback(() => {
+    clearPortfolioContent();
+    setContent(publishedContent);
+  }, [publishedContent]);
 
   const handleResetDefaults = useCallback(() => {
-    clearPortfolioContent();
-    setContent(getDefaultPortfolioContent());
-  }, []);
+    const defaults = getDefaultPortfolioContent();
+    setContent(defaults);
+    if (arePortfolioContentsEqual(defaults, publishedContent)) {
+      clearPortfolioContent();
+    } else {
+      savePortfolioContent(defaults);
+    }
+  }, [publishedContent]);
 
   const handleExitEditor = useCallback(() => {
     window.history.replaceState(null, '', window.location.pathname);
@@ -121,7 +166,9 @@ export default function App() {
         <PortfolioEditor
           content={content}
           theme={theme}
+          hasUnpublishedDraft={hasUnpublishedDraft}
           onChange={handleContentChange}
+          onDiscardDraft={handleDiscardDraft}
           onResetDefaults={handleResetDefaults}
           onExit={handleExitEditor}
           onToggleTheme={() => setTheme((curr) => (curr === 'light' ? 'dark' : 'light'))}

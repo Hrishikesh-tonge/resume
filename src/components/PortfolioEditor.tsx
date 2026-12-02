@@ -3,7 +3,9 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  ArrowUpRight,
   Check,
+  Copy,
   Download,
   Plus,
   RotateCcw,
@@ -13,7 +15,13 @@ import {
 import type { Engagement } from '../data/portfolioData';
 import type { ThemeMode } from '../utils/portfolioLogic';
 import {
+  PUBLISHED_CONTENT_FILENAME,
+  buildGitHubEditContentUrl,
+  loadSavedGitHubBranch,
+  loadSavedGitHubRepo,
   parseImportedPortfolioJson,
+  saveGitHubBranch,
+  saveGitHubRepo,
   type PortfolioContent,
 } from '../utils/portfolioStore';
 import { isValidPdfBytes } from '../utils/resumeDownload';
@@ -32,7 +40,7 @@ const EDITOR_TABS: { id: EditorTab; label: string }[] = [
   { id: 'experience', label: 'Experience' },
   { id: 'education', label: 'Education & Awards' },
   { id: 'capabilities', label: 'Capabilities' },
-  { id: 'resume', label: 'Resume & Backup' },
+  { id: 'resume', label: 'Publish & Resume' },
 ];
 
 const WORK_CATEGORIES: Engagement['category'][] = [
@@ -45,7 +53,9 @@ const WORK_CATEGORIES: Engagement['category'][] = [
 interface PortfolioEditorProps {
   content: PortfolioContent;
   theme: ThemeMode;
+  hasUnpublishedDraft: boolean;
   onChange: (next: PortfolioContent) => void;
+  onDiscardDraft: () => void;
   onResetDefaults: () => void;
   onExit: () => void;
   onToggleTheme: () => void;
@@ -60,7 +70,9 @@ const LABEL_CLASS =
 export function PortfolioEditor({
   content,
   theme,
+  hasUnpublishedDraft,
   onChange,
+  onDiscardDraft,
   onResetDefaults,
   onExit,
   onToggleTheme,
@@ -69,6 +81,9 @@ export function PortfolioEditor({
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [copiedJson, setCopiedJson] = useState(false);
+  const [githubRepo, setGithubRepo] = useState<string>(loadSavedGitHubRepo);
+  const [githubBranch, setGithubBranch] = useState<string>(loadSavedGitHubBranch);
 
   function showNotice(msg: string) {
     setErrorMessage(null);
@@ -280,13 +295,27 @@ export function PortfolioEditor({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'portfolio-content-backup.json';
+    link.download = PUBLISHED_CONTENT_FILENAME;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    showNotice('Exported portfolio JSON backup.');
+    showNotice(`Downloaded ${PUBLISHED_CONTENT_FILENAME}.`);
   }
+
+  async function handleCopyJson() {
+    const formatted = JSON.stringify(content, null, 2);
+    try {
+      await navigator.clipboard.writeText(formatted);
+      setCopiedJson(true);
+      showNotice('Copied portfolio-content.json to clipboard.');
+      window.setTimeout(() => setCopiedJson(false), 2200);
+    } catch {
+      setErrorMessage('Clipboard access blocked. Use Download portfolio-content.json instead.');
+    }
+  }
+
+  const githubEditUrl = buildGitHubEditContentUrl(githubRepo, githubBranch);
 
   function handleImportJson(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -354,7 +383,9 @@ export function PortfolioEditor({
           </span>
 
           <span className="hidden sm:inline text-[13px] text-[#525B6B] dark:text-[#9AA5B8] truncate">
-            Changes save automatically in this browser
+            {hasUnpublishedDraft
+              ? 'Unpublished local draft — publish JSON to update live site'
+              : 'In sync with live public/portfolio-content.json'}
           </span>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -1098,9 +1129,119 @@ export function PortfolioEditor({
           </section>
         )}
 
-        {/* Tab 6: Resume PDF & Backup */}
+        {/* Tab 6: Publish to GitHub & Resume PDF */}
         {activeTab === 'resume' && (
           <section className="mt-12 max-w-2xl divide-y divide-[#11151C]/[0.10] dark:divide-[#F3F5F8]/[0.11] border-t border-b border-[#11151C]/[0.10] dark:border-[#F3F5F8]/[0.11]">
+            <div className="py-8 space-y-6">
+              <div>
+                <h2 className="font-display text-2xl">Publish Changes Live (GitHub Pages)</h2>
+                <p className="mt-2 text-[14px] leading-[1.65] text-[#525B6B] dark:text-[#9AA5B8]">
+                  Every visitor loads your site from{' '}
+                  <span className="font-mono-tabular text-[#11151C] dark:text-[#F3F5F8]">
+                    public/portfolio-content.json
+                  </span>
+                  . After editing here, export or copy the updated JSON and replace that file in GitHub—GitHub Actions rebuilds and publishes your changes globally in about a minute.
+                </p>
+                <p className="mt-3 text-[13px] font-medium text-[#1E40AF] dark:text-[#7DA8E8]">
+                  {hasUnpublishedDraft
+                    ? 'Status: Unpublished local edits ready to export.'
+                    : 'Status: In sync with live public/portfolio-content.json.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium rounded-full bg-[#11151C] text-[#F7F8FA] hover:bg-[#1E40AF] dark:bg-[#F3F5F8] dark:text-[#0B0D10] dark:hover:bg-[#7DA8E8] transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Download portfolio-content.json</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyJson()}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium rounded-full border border-[#11151C]/20 dark:border-[#F3F5F8]/22 hover:border-[#1E40AF] hover:text-[#1E40AF] dark:hover:border-[#7DA8E8] dark:hover:text-[#7DA8E8] transition-colors"
+                >
+                  {copiedJson ? (
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{copiedJson ? 'Copied JSON' : 'Copy JSON'}</span>
+                </button>
+
+                {hasUnpublishedDraft && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDiscardDraft();
+                      showNotice('Discarded local draft and synced from live file.');
+                    }}
+                    className="px-3 py-2 text-[13px] font-medium text-[#525B6B] hover:text-[#11151C] dark:text-[#9AA5B8] dark:hover:text-[#F3F5F8]"
+                  >
+                    Discard local draft
+                  </button>
+                )}
+              </div>
+
+              <div className="pt-2 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-6">
+                  <div className="sm:col-span-8">
+                    <label htmlFor="github-repo-slug" className={LABEL_CLASS}>
+                      GitHub Repository Shortcut (optional, e.g. username/repo)
+                    </label>
+                    <input
+                      id="github-repo-slug"
+                      type="text"
+                      placeholder="username/portfolio"
+                      value={githubRepo}
+                      onChange={(e) => {
+                        setGithubRepo(e.target.value);
+                        saveGitHubRepo(e.target.value);
+                      }}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label htmlFor="github-branch-name" className={LABEL_CLASS}>
+                      Branch
+                    </label>
+                    <input
+                      id="github-branch-name"
+                      type="text"
+                      placeholder="main"
+                      value={githubBranch}
+                      onChange={(e) => {
+                        setGithubBranch(e.target.value);
+                        saveGitHubBranch(e.target.value);
+                      }}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+
+                {githubEditUrl ? (
+                  <a
+                    href={githubEditUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-[14px] font-medium text-[#1E40AF] dark:text-[#7DA8E8] hover:underline underline-offset-4"
+                  >
+                    <span>Open public/portfolio-content.json in GitHub editor</span>
+                    <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+                  </a>
+                ) : (
+                  githubRepo.trim().length > 0 && (
+                    <p className="text-[12px] text-[#B91C1C] dark:text-[#FCA5A5]">
+                      Enter a valid repository like username/repo or a https://github.com/username/repo URL.
+                    </p>
+                  )
+                )}
+              </div>
+            </div>
+
             <div className="py-8">
               <h2 className="font-display text-2xl">Resume PDF File</h2>
               <p className="mt-2 text-[14px] text-[#525B6B] dark:text-[#9AA5B8]">
@@ -1108,10 +1249,12 @@ export function PortfolioEditor({
                 <span className="font-medium text-[#11151C] dark:text-[#F3F5F8]">
                   {content.customResumeFileName || 'Original 2026 LaTeX Resume PDF'}
                 </span>
+                . Uploading a replacement PDF embeds it inside{' '}
+                <span className="font-mono-tabular">portfolio-content.json</span> so it publishes with your JSON update.
               </p>
 
               <div className="mt-5 flex flex-wrap items-center gap-4">
-                <label className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium rounded-full bg-[#11151C] text-[#F7F8FA] hover:bg-[#1E40AF] dark:bg-[#F3F5F8] dark:text-[#0B0D10] dark:hover:bg-[#7DA8E8] transition-colors cursor-pointer">
+                <label className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium rounded-full border border-[#11151C]/20 dark:border-[#F3F5F8]/22 hover:border-[#1E40AF] hover:text-[#1E40AF] dark:hover:border-[#7DA8E8] dark:hover:text-[#7DA8E8] transition-colors cursor-pointer">
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Upload Replacement PDF</span>
                   <input
@@ -1142,20 +1285,12 @@ export function PortfolioEditor({
             </div>
 
             <div className="py-8">
-              <h2 className="font-display text-2xl">Backup &amp; Restore JSON</h2>
+              <h2 className="font-display text-2xl">Import JSON</h2>
               <p className="mt-2 text-[14px] text-[#525B6B] dark:text-[#9AA5B8]">
-                Export your edited portfolio content as JSON to keep a backup or load it in another browser.
+                Load a previously exported{' '}
+                <span className="font-mono-tabular">portfolio-content.json</span> file into the editor.
               </p>
               <div className="mt-5 flex flex-wrap items-center gap-4">
-                <button
-                  type="button"
-                  onClick={handleExportJson}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium rounded-full border border-[#11151C]/20 dark:border-[#F3F5F8]/22 hover:border-[#1E40AF] hover:text-[#1E40AF] dark:hover:border-[#7DA8E8] dark:hover:text-[#7DA8E8] transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Export JSON</span>
-                </button>
-
                 <label className="inline-flex items-center gap-2 px-4 py-2 text-[13px] font-medium rounded-full border border-[#11151C]/20 dark:border-[#F3F5F8]/22 hover:border-[#1E40AF] hover:text-[#1E40AF] dark:hover:border-[#7DA8E8] dark:hover:text-[#7DA8E8] transition-colors cursor-pointer">
                   <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Import JSON</span>
@@ -1170,9 +1305,9 @@ export function PortfolioEditor({
             </div>
 
             <div className="py-8">
-              <h2 className="font-display text-2xl">Reset All Edits</h2>
+              <h2 className="font-display text-2xl">Reset to Original Resume</h2>
               <p className="mt-2 text-[14px] text-[#525B6B] dark:text-[#9AA5B8]">
-                Discard local changes and restore your original resume defaults.
+                Restore the original built-in 2026 resume defaults in this editor.
               </p>
               <div className="mt-5 flex items-center gap-4">
                 {confirmingReset ? (

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CATEGORIES, ENGAGEMENTS } from '../data/portfolioData';
@@ -11,9 +13,13 @@ import {
 } from './portfolioLogic';
 import { dataUrlToUint8Array, isValidPdfBytes } from './resumeDownload';
 import {
+  arePortfolioContentsEqual,
+  buildGitHubEditContentUrl,
   getDefaultPortfolioContent,
   isEditModeLocation,
+  parseGitHubRepoSlug,
   parseImportedPortfolioJson,
+  resolvePublishedContentUrl,
 } from './portfolioStore';
 
 test('filterEngagements returns all items for All and subsets per category', () => {
@@ -119,4 +125,32 @@ test('parseImportedPortfolioJson round-trips valid content and rejects invalid J
 
   const missingProfile = parseImportedPortfolioJson(JSON.stringify({ engagements: [] }));
   assert.equal(missingProfile.ok, false);
+});
+
+test('GitHub published JSON helpers validate repo slugs, build safe URLs, and match public/portfolio-content.json', () => {
+  assert.equal(resolvePublishedContentUrl('/'), '/portfolio-content.json');
+  assert.equal(resolvePublishedContentUrl('./'), './portfolio-content.json');
+  assert.equal(resolvePublishedContentUrl('/portfolio'), '/portfolio/portfolio-content.json');
+
+  assert.equal(parseGitHubRepoSlug('hrishikesh/portfolio'), 'hrishikesh/portfolio');
+  assert.equal(
+    parseGitHubRepoSlug('https://github.com/hrishikesh/portfolio.git'),
+    'hrishikesh/portfolio'
+  );
+  assert.equal(parseGitHubRepoSlug('javascript:alert(1)'), null);
+  assert.equal(parseGitHubRepoSlug('https://evil.example.com/a/b'), null);
+
+  assert.equal(
+    buildGitHubEditContentUrl('hrishikesh/portfolio', 'main'),
+    'https://github.com/hrishikesh/portfolio/edit/main/public/portfolio-content.json'
+  );
+  assert.equal(buildGitHubEditContentUrl('hrishikesh/portfolio', '../hack'), null);
+
+  const publicJsonPath = path.resolve(process.cwd(), 'public/portfolio-content.json');
+  const raw = fs.readFileSync(publicJsonPath, 'utf-8');
+  const parsed = parseImportedPortfolioJson(raw);
+  assert.equal(parsed.ok, true);
+  if (parsed.ok) {
+    assert.equal(arePortfolioContentsEqual(parsed.content, getDefaultPortfolioContent()), true);
+  }
 });
