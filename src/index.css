@@ -1,0 +1,72 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --canvas: #F7F8FA;
+  --surface: #EEF1F6;
+  --ink: #11151C;
+  --ink-muted: #525B6B;
+  --ink-subtle: #6E7787;
+  --accent: #1E40AF;
+  --hairline: rgba(17, 21, 28, 0.10);
+  --hairline-strong: rgba(17, 21, 28, 0.22);
+}
+
+.dark {
+  --canvas: #0B0D10;
+  --surface: #13171E;
+  --ink: #F3F5F8;
+  --ink-muted: #9AA5B8;
+  --ink-subtle: #788396;
+  --accent: #7DA8E8;
+  --hairline: rgba(243, 245, 248, 0.11);
+  --hairline-strong: rgba(243, 245, 248, 0.24);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--canvas);
+    color: var(--ink);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+
+  .dark body {
+    letter-spacing: 0.008em;
+  }
+}
+
+.font-display {
+  font-family: 'Fraunces', Georgia, serif;
+  font-optical-sizing: auto;
+}
+
+.font-mono-tabular {
+  font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) scale(1.015);
+  }
+}
+
+.animate-organic-float {
+  animation: gentleFloat 12s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-organic-float {
+    animation: none;
+  }
+}
